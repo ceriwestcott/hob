@@ -1,4 +1,5 @@
 import { esc, ingredientHTML, ingredientParts, fmtNum } from './format.js';
+import { unitsText } from './units.js';
 import { icon } from './icons.js';
 import { $, $$, toast } from './ui.js';
 
@@ -237,7 +238,7 @@ export function openCook(r, factor, ticks) {
     $('#ck-bar', el).style.width = `${((at + 1) / steps.length) * 100}%`;
     $('#ck-main', el).innerHTML = `<div class="mx-auto max-w-3xl px-5 py-8 sm:px-8 sm:py-14">
       <p class="font-mono text-sm text-mute">${String(at + 1).padStart(2, '0')} / ${String(steps.length).padStart(2, '0')}${s.title ? ` · ${esc(s.title)}` : ''}</p>
-      <p class="mt-4 text-[24px] leading-[1.45] font-medium tracking-tight text-pretty sm:text-[32px]">${esc(s.text)}</p>
+      <p class="mt-4 text-[24px] leading-[1.45] font-medium tracking-tight text-pretty sm:text-[32px]">${esc(unitsText(s.text))}</p>
       ${durs.length ? `<div class="mt-8 flex flex-wrap gap-2">${durs.map((d) => `<button class="btn timer-btn !border-ink" data-secs="${d.secs}">${icon('timer')}<span class="font-mono">${esc(d.label || nice(d.secs))}</span></button>`).join('')}</div>` : ''}
       ${used.length ? `<div class="mt-10 border-t border-line pt-4"><p class="font-mono text-xs uppercase tracking-wider text-mute">In this step</p><ul class="mt-2 divide-y divide-line">${used.map((i) => `<li class="ing-text py-2">${ingredientHTML(ings[i], factor)}</li>`).join('')}</ul></div>` : ''}
     </div>`;

@@ -7,6 +7,8 @@ import { setTitle } from '../app.js';
 import { recipeImg } from './home.js';
 import { openCook } from '../cook.js';
 import { exportDialog, saveBlob } from '../export.js';
+import { prefs, saveSettings } from '../settings.js';
+import { unitsText } from '../units.js';
 
 const STAPLES = /^(salt|sea salt|black pepper|ground black pepper|water|oil|olive oil|extra virgin olive oil|vegetable oil|sunflower oil|rapeseed oil|cooking spray)$/i;
 const MULTIPLIERS = [0.5, 1, 1.5, 2, 3, 4];
@@ -55,7 +57,7 @@ export async function recipeView(view, { args, isCurrent }) {
       <div class="min-w-0 lg:order-1 lg:pt-2">
         ${cats.length ? `<p class="font-mono text-xs uppercase tracking-wider text-mute">${cats.map((c) => esc(c.name)).join(' / ')}</p>` : ''}
         <h1 class="mt-2 text-[30px] font-bold leading-[1.1] tracking-tight text-balance sm:text-[40px]">${esc(r.name)}</h1>
-        ${r.description ? `<p class="r-desc mt-4 max-w-[60ch] text-[17px] leading-relaxed text-ink2" id="desc">${esc(r.description)}</p><button class="linkish mt-1 text-sm hidden" id="more">Read more</button>` : ''}
+        ${r.description ? `<p class="r-desc mt-4 max-w-[60ch] text-[17px] leading-relaxed text-ink2" id="desc">${esc(unitsText(r.description))}</p><button class="linkish mt-1 text-sm hidden" id="more">Read more</button>` : ''}
         ${times.length || base ? `<dl class="mt-6 grid grid-flow-col auto-cols-fr border-y border-line sm:flex sm:flex-wrap">
           ${times.map(([k, v]) => { const m = /^(.*?)\s*\((.+)\)\s*$/.exec(v); return `<div class="border-r border-line py-3 pr-3 mr-3 sm:pr-5 sm:mr-5 last:mr-0 last:border-0"><dt class="font-mono text-[11px] uppercase tracking-wider text-mute">${k}</dt><dd class="mt-0.5 font-medium">${m ? `${esc(m[1])} <small class="block text-xs leading-tight text-mute sm:inline">${esc(m[2])}</small>` : esc(v)}</dd></div>`; }).join('')}
           ${base ? `<div class="py-3"><dt class="font-mono text-[11px] uppercase tracking-wider text-mute">Serves</dt><dd class="mt-0.5 font-medium">${fmtNum(base)}</dd></div>` : ''}
@@ -81,7 +83,10 @@ export async function recipeView(view, { args, isCurrent }) {
             <button class="icon-btn small" id="more-serv" aria-label="More">${icon('plus')}</button>
           </div>
         </div>
-        <p class="mt-1 text-sm text-mute">Tick what you’ve already got.${pantryHit.size ? ' Things in your <a class="linkish" href="#/pantry">pantry</a> are ticked for you.' : ''}</p>
+        <div class="mt-3 inline-flex rounded-[3px] border border-line p-0.5 font-mono text-xs" role="group" aria-label="Units">
+          ${[['metric', 'Metric'], ['imperial', 'Imperial']].map(([k, v]) => `<button type="button" class="units-btn cursor-pointer rounded-[2px] px-2.5 py-1 text-mute hover:text-ink aria-pressed:bg-mark aria-pressed:text-markink" data-units="${k}" aria-pressed="${prefs.units === k}">${v}</button>`).join('')}
+        </div>
+        <p class="mt-2 text-sm text-mute">Tick what you’ve already got.${pantryHit.size ? ' Things in your <a class="linkish" href="#/pantry">pantry</a> are ticked for you.' : ''}</p>
         <ul class="mt-3 divide-y divide-line border-y border-line" id="ings"></ul>
         <div class="mt-3 flex items-center justify-between gap-3">
           <button class="btn small ghost -ml-2.5" id="export">${icon('text')}<span>Export what I need</span></button>
@@ -94,10 +99,10 @@ export async function recipeView(view, { args, isCurrent }) {
         ${steps.length ? `<ol class="mt-1 max-w-[68ch] divide-y divide-line" id="steps">
           ${steps.map((s, i) => `${s.title ? `<li class="step-title" aria-hidden="true">${esc(s.title)}</li>` : ''}
             <li class="step ${done.has(i) ? 'done' : ''}" data-i="${i}"><button class="step-btn" aria-pressed="${done.has(i)}">
-              <span class="step-n">${String(i + 1).padStart(2, '0')}</span><span class="step-t">${esc(s.text)}</span></button></li>`).join('')}
+              <span class="step-n">${String(i + 1).padStart(2, '0')}</span><span class="step-t">${esc(unitsText(s.text))}</span></button></li>`).join('')}
         </ol><p class="mt-2 text-sm text-mute">Tap a step to mark it done.</p>` : `<p class="mt-2 text-mute">No method yet. <a class="linkish" href="#/r/${encodeURIComponent(r.slug)}/edit">Add the steps</a>.</p>`}
 
-        ${(r.notes || []).length ? `<div class="mt-8 max-w-[68ch] border-l-[3px] border-mark bg-wash px-4 py-3"><h3 class="font-mono text-xs uppercase tracking-wider text-mute">Notes</h3>${r.notes.map((n) => `<p class="mt-2">${n.title ? `<strong>${esc(n.title)}.</strong> ` : ''}${esc(n.text)}</p>`).join('')}</div>` : ''}
+        ${(r.notes || []).length ? `<div class="mt-8 max-w-[68ch] border-l-[3px] border-mark bg-wash px-4 py-3"><h3 class="font-mono text-xs uppercase tracking-wider text-mute">Notes</h3><div id="notes">${notesHTML()}</div></div>` : ''}
 
         ${nutrition.length ? `<details class="group mt-8 max-w-[68ch] border-y border-line"><summary class="flex cursor-pointer list-none items-center justify-between py-3 font-semibold [&::-webkit-details-marker]:hidden">Nutrition <span class="font-mono text-xs font-normal text-mute">per serving <span class="group-open:hidden">+</span><span class="hidden group-open:inline">−</span></span></summary>
           <dl class="grid grid-cols-2 gap-x-6 pb-3 sm:grid-cols-3">${nutrition.map(([k, v]) => `<div class="flex justify-between gap-3 border-t border-line py-1.5 text-sm"><dt class="text-mute">${k}</dt><dd class="font-mono">${esc(v)}</dd></div>`).join('')}</dl></details>` : ''}
@@ -106,6 +111,21 @@ export async function recipeView(view, { args, isCurrent }) {
       </div>
     </section>
   </article>`;
+
+  function notesHTML() {
+    return (r.notes || []).map((n) => `<p class="mt-2">${n.title ? `<strong>${esc(n.title)}.</strong> ` : ''}${esc(unitsText(n.text))}</p>`).join('');
+  }
+
+  /** After a units change: redraw every amount, temperature and size on the page. */
+  function redrawUnits() {
+    $$('.units-btn', view).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.units === prefs.units)));
+    const d = $('#desc', view);
+    if (d) d.textContent = unitsText(r.description);
+    $$('.step', view).forEach((li) => { $('.step-t', li).textContent = unitsText(steps[+li.dataset.i].text); });
+    const n = $('#notes', view);
+    if (n) n.innerHTML = notesHTML();
+    drawIngredients();
+  }
 
   // description "read more"
   const desc = $('#desc', view);
@@ -170,6 +190,11 @@ export async function recipeView(view, { args, isCurrent }) {
       if (!list.length) { toast('You’ve ticked everything, so there’s nothing left to buy.'); return; }
       const serves = base ? ` (serves ${fmtNum(state.servings)})` : (state.mult !== 1 ? ` (×${fmtNum(state.mult)})` : '');
       exportDialog({ title: 'What you need', heading: `${r.name}${serves}`, subheading: 'What you need', lines: list.map((x) => x.text), filename: `${r.slug}-shopping.txt` });
+    } else if (t.closest('.units-btn')) {
+      const units = t.closest('.units-btn').dataset.units;
+      if (units === prefs.units) return;
+      try { await saveSettings({ units, temperature: units === 'imperial' ? 'f' : 'c' }); redrawUnits(); }
+      catch (err) { toast(err.message, 'error'); }
     } else if (t.closest('#pdf')) {
       const b = t.closest('#pdf');
       busy(b, true);
@@ -197,11 +222,11 @@ export async function recipeView(view, { args, isCurrent }) {
     if (base) meta.push(['Serves', fmtNum(state.servings)]);
     const changed = base ? state.servings !== base : state.mult !== 1;
     return {
-      id: r.image ? r.id : null, slug: r.slug, name: r.name, description: r.description || '',
+      id: r.image ? r.id : null, slug: r.slug, name: r.name, description: unitsText(r.description || ''),
       categories: cats.map((c) => c.name), meta,
       servesNote: changed ? (base ? `Scaled for ${fmtNum(state.servings)} (recipe serves ${fmtNum(base)})` : `Scaled ×${fmtNum(state.mult)}`) : '',
-      ingredients, steps: steps.map((s) => ({ title: s.title || '', text: s.text || '' })),
-      notes: (r.notes || []).map((n) => ({ title: n.title || '', text: n.text || '' })),
+      ingredients, steps: steps.map((s) => ({ title: s.title || '', text: unitsText(s.text || '') })),
+      notes: (r.notes || []).map((n) => ({ title: n.title || '', text: unitsText(n.text || '') })),
       nutrition, tags: tags.map((x) => x.name), source: r.orgURL ? { label: src, url: r.orgURL } : null,
     };
   }

@@ -7,6 +7,8 @@ import { addView } from './views/add.js';
 import { planView } from './views/plan.js';
 import { listView } from './views/list.js';
 import { pantryView } from './views/pantry.js';
+import { settingsView } from './views/settings.js';
+import { loadSettings } from './settings.js';
 
 const routes = [
   [/^\/$/, homeView, 'recipes'],
@@ -17,6 +19,7 @@ const routes = [
   [/^\/plan$/, planView, 'plan'],
   [/^\/list$/, listView, 'list'],
   [/^\/pantry$/, pantryView, 'pantry'],
+  [/^\/settings$/, settingsView, 'settings'],
 ];
 
 let leaveGuard = null;
@@ -110,3 +113,5 @@ document.addEventListener('keydown', (e) => {
 });
 
 route();
+// Units are shared by the household: if another device changed them, redraw (unless mid-edit).
+loadSettings().then((changed) => { if (changed && !leaveGuard) route(); });

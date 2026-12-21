@@ -1,8 +1,8 @@
 # Hob
 
-**A cleaner, British/metric frontend for [Mealie](https://github.com/mealie-recipes/mealie).**
+**A cleaner frontend for [Mealie](https://github.com/mealie-recipes/mealie), in metric or imperial.**
 
-Mealie is a great self-hosted recipe manager, but its interface is busy and everything comes out in cups, ounces and °F. Hob is a new frontend that sits in front of it. Mealie still stores everything (recipes, photos, meal plans, shopping lists), and Hob gives you a quieter, faster app on top. Every recipe is in grams, millilitres and °C, and Hob adds features Mealie doesn't have, such as a pantry, PDF export and a proper cook mode.
+Mealie is a great self-hosted recipe manager, but its interface is busy, and recipes come out in whatever mix of units the website used. Hob is a new frontend that sits in front of it. Mealie still stores everything (recipes, photos, meal plans, shopping lists), and Hob gives you a quieter, faster app on top. Every recipe is shown in **your** units, metric or imperial, whatever site it came from. Hob also adds features Mealie doesn't have, such as a pantry, PDF export and a proper cook mode.
 
 ![Recipe grid](docs/screenshots/home.webp)
 
@@ -25,7 +25,7 @@ Mealie is a great self-hosted recipe manager, but its interface is busy and ever
   - [PDF export](#pdf-export)
   - [Adding recipes](#adding-recipes)
   - [Editing](#editing)
-  - [British and metric, everywhere](#british-and-metric-everywhere)
+  - [Units: metric or imperial](#units-metric-or-imperial)
   - [On a phone, and in the dark](#on-a-phone-and-in-the-dark)
 - [Install](#install)
 - [Configuration](#configuration)
@@ -53,6 +53,7 @@ The home page is a grid of every recipe, with its photo, total time and servings
 ![Recipe page](docs/screenshots/recipe.webp)
 
 - Photo, categories, description (with *Read more* for long ones), prep, cook and total times, and servings.
+- **Metric / Imperial** switch right above the ingredients. See [Units](#units-metric-or-imperial).
 - **Scale the servings** with − and +. Every amount updates as you go, with sensible rounding: grams and millilitres round to tidy numbers, 1000 g becomes 1 kg, and 3 tsp becomes 1 tbsp.
 - **Tick what you've already got.** Ticked ingredients are struck through and stay ticked while the tab is open. Anything in your [pantry](#pantry-what-can-i-make) is ticked for you and labelled *in your pantry*.
 - **Export what I need** turns the unticked ingredients into a list you can copy, download as text or PDF, or share.
@@ -124,9 +125,9 @@ Real PDF files, made on the server, so they look the same on every device.
 
 ![Add a recipe](docs/screenshots/add.webp)
 
-Three ways in, and all of them end up British and metric:
+Three ways in, and all of them work in either unit system:
 
-1. **From a link.** Paste the address of almost any recipe site, such as BBC Good Food, RecipeTin Eats or most food blogs. Mealie's scraper reads the page, then Hob converts the units. **TikTok** links work too: Hob reads the recipe from the video's caption. If you paste a link that's already in your library, Hob opens the existing recipe instead of making a copy.
+1. **From a link.** Paste the address of almost any recipe site, such as BBC Good Food, RecipeTin Eats or most food blogs. Mealie's scraper reads the page, then Hob tidies the units. **TikTok** links work too: Hob reads the recipe from the video's caption. If you paste a link that's already in your library, Hob opens the existing recipe instead of making a copy.
 2. **Paste text.** Paste a whole recipe, such as an Instagram caption, a message from a friend or a page from a document. Hob finds the title, the ingredients and the method, and tells you what it found as you paste ("Found 9 ingredients · 6 steps") before you continue.
 3. **Type it in.** Start from a blank recipe.
 
@@ -141,24 +142,32 @@ The editor is plain text, not a form with a box per ingredient:
 - **Ingredients:** one per line, such as `500 g beef mince, preferably 10% fat`. Paste a whole list at once. A line starting with `# ` begins a section ("# For the sauce").
 - **Method:** one step per paragraph, with `# ` headings for sections too.
 - **Notes**, photo (upload one or paste a link), servings, prep, cook and total time, categories and tags.
-- Saving parses each ingredient into amount, unit and food, the same way Mealie does, so scaling, shopping lists and the pantry all work. It also applies the metric and British conversion.
+- Saving parses each ingredient into amount, unit and food, the same way Mealie does, so scaling, unit switching, shopping lists and the pantry all work.
+- Type amounts in whichever units you like (`2 cups flour`, `1 lb beef`, `350°F`). They're saved in metric and shown in your chosen units.
 - You're warned before leaving with unsaved changes, and **Delete** asks first.
 
-### British and metric, everywhere
+### Units: metric or imperial
 
-Every import and every save runs through Hob's converter (`metric.py`):
+![Settings](docs/screenshots/settings.webp)
 
-| In the recipe | In Hob |
-|---|---|
-| `2 cups flour` | `250 g flour` (a density table covers common ingredients) |
-| `1 cup milk`, `8 fl oz` | `240 ml` |
-| `1 lb beef`, `4 oz cheese` | `450 g`, `110 g` |
-| `350°F` | `180°C (160°C fan)` |
-| `9x13 inch pan`, `1-inch pieces` | `23 x 33 cm pan`, `2.5 cm pieces` |
-| `cilantro`, `zucchini`, `eggplant`, `scallions`, `broil` | `coriander`, `courgette`, `aubergine`, `spring onions`, `grill` |
-| ingredient `1 can tomatoes`, `1 stick butter` | `1 tin tomatoes`, `110 g butter` |
+<img src="docs/screenshots/phone-imperial.webp" width="280" align="right" alt="A recipe in imperial">
 
-The conversion is idempotent: running it on a recipe that's already metric changes nothing. Times are cleaned up too ("PT1H20M" becomes "1 hr 20 min").
+Pick **Metric** (grams, millilitres, centimetres) or **Imperial** (cups, spoons, ounces, pounds, inches) in **Settings**, or with the switch on any recipe page. Oven temperatures can be **°C**, with the fan-oven temperature, or **°F**, chosen separately.
+
+The choice applies everywhere amounts appear: recipe pages, cook mode, the shopping list, exports and PDFs. Hob converts:
+
+- **Ingredient amounts.** Imperial is rounded the way people actually measure. Flour, sugar, rice, oats, cheese, nuts, yoghurt and similar foods go to **cups** and spoons. Meat, fish and vegetables go to **ounces and pounds**. Liquids go to cups, tablespoons and teaspoons. Amounts snap to quarters and thirds: `500 g beef mince` → `1 lb`, `400 g basmati rice` → `2¼ cups`, `300 ml red wine` → `1¼ cups`.
+- **Temperatures in the method:** `200°C (180°C fan)` → `400°F`.
+- **Sizes:** `23 x 33 cm tin` → `9 x 13 inch tin`, `cut into 1cm chunks` → `cut into ½ inch chunks`.
+- **Amounts written in the method and notes:** `reserve 120ml of pasta water` → `reserve ½ cup of pasta water`.
+
+Recipes are **stored in metric** whatever you choose. Imports and saves convert cups, ounces, pounds, °F and inches to metric (`metric.py`), and the display converts back if you've picked imperial (`static/js/units.js`). So switching back and forth never changes or rounds a recipe, and you can type amounts in either system when you add or edit one.
+
+Teaspoons, tablespoons, pinches, cloves and tins stay as they are in both systems. Imports also swap US food words for British ones (cilantro → coriander, zucchini → courgette, broil → grill).
+
+Settings are saved on the server (`data/settings.json`), so everyone in the house sees the same units. `HOB_UNITS` and `HOB_TEMPERATURE` set the starting choice for a new install.
+
+<br clear="right">
 
 ### On a phone, and in the dark
 
@@ -172,6 +181,7 @@ The conversion is idempotent: running it on a recipe that's already metric chang
 - Navigation sits at the bottom of the screen on phones and along the top on bigger screens.
 - **Add to home screen** gives it an icon and opens it full screen (Hob has a web app manifest).
 - Dark mode follows your device setting.
+- The gear icon (top right) opens [Settings](#units-metric-or-imperial).
 - Copy buttons work over plain HTTP, which matters on a home network without HTTPS.
 
 ---
@@ -211,6 +221,8 @@ Environment variables for the `hob` container:
 |---|---|---|
 | `MEALIE_TOKEN` | *(required)* | Mealie API token. Keep it in `.env`, which git ignores. |
 | `MEALIE_URL` | `http://127.0.0.1:9000` | Where Mealie is. |
+| `HOB_UNITS` | `metric` | Starting units, `metric` or `imperial`, until someone changes them in Settings. |
+| `HOB_TEMPERATURE` | `c` for metric, `f` for imperial | Starting oven temperature, `c` or `f`. |
 | `PORT` | `8540` | Port Hob listens on. |
 | `HOB_FONT_DIR` | `/usr/share/fonts/truetype/liberation` | Fonts for PDFs (Liberation Sans and Mono, installed in the image). |
 
@@ -223,8 +235,10 @@ server.py        HTTP server: static files, Mealie proxy (allowlist), /hob/* end
 metric.py        US → British/metric conversion (pure functions)
 textparse.py     Turns pasted text and captions into title / ingredients / steps
 pantry.py        Pantry storage (data/pantry.json) and ingredient matching
+settings.py      Household settings: units and temperature (data/settings.json)
 pdf.py           Recipe and checklist PDFs (fpdf2)
 static/          The frontend: index.html, js/ (ES modules, one file per view), app.css
+  js/units.js    Metric → imperial for display (amounts, °F, inches, text in steps)
 src/app.css      Tailwind v4 source for static/app.css
 build-css.sh     Rebuilds static/app.css
 ```
@@ -244,7 +258,7 @@ browser ──▶ hob :8540 ──▶ hob-mealie :9000
 ```
 
 - The browser never sees the Mealie token. Hob adds it to each request it passes through, and only for a fixed list of API paths (recipes, categories and tags, photos, meal plans, shopping lists).
-- Imports and saves go through Hob, so everything is converted to British and metric before Mealie stores it.
+- Imports and saves go through Hob, so everything is stored in metric, one consistent unit system. Imperial is worked out when a page is drawn (`static/js/units.js`), so switching units never changes or rounds the stored recipe.
 - Full recipes are cached in memory, keyed on Mealie's `updatedAt`, so pantry matching and ingredient search don't re-fetch every recipe each time.
 
 ## API
@@ -263,6 +277,7 @@ Hob's own endpoints, alongside the proxied Mealie API:
 | POST | `/hob/image/<slug>` | Upload a photo (raw body) |
 | POST | `/hob/image-url/<slug>` | `{url}`: set the photo from a link |
 | POST | `/hob/metric/<slug>` | Re-run the metric conversion on a recipe |
+| GET / POST | `/hob/settings` | `{units: metric\|imperial, temperature: c\|f}` |
 | GET / POST | `/hob/pantry` | List, or `{add: [...]}`, `{remove: [...]}`, `{clear: true}` |
 | GET | `/hob/pantry/recipes` | Have and missing ingredients for every recipe |
 | GET | `/hob/pantry/suggest` | Foods common in your recipes that aren't in the pantry |

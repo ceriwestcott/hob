@@ -1,5 +1,7 @@
 // Formatting: quantities, ingredient lines, times. Mirrors render_line in server.py.
 
+import { imperialAmount, unitsText } from './units.js';
+
 const ABBR = { gram: 'g', kilogram: 'kg', millilitre: 'ml', litre: 'l', milligram: 'mg', teaspoon: 'tsp', tablespoon: 'tbsp' };
 const METRIC = new Set(['gram', 'kilogram', 'millilitre', 'litre', 'milligram']);
 const CONTAINERS = new Set(['tin', 'can', 'pack', 'packet', 'jar', 'box', 'bag', 'carton', 'bottle', 'punnet', 'tub', 'pot', 'head', 'bulb']);
@@ -60,6 +62,17 @@ export function ingredientParts(ing, factor = 1) {
   const scaled = factor !== 1 && qty != null;
   if (qty != null) qty *= factor;
   const lower = unitName.toLowerCase();
+  const note = unitsText((ing.note || '').trim());
+  // Imperial display: recipes are stored in metric, so convert grams/millilitres here.
+  const imp = imperialAmount(qty, lower, ing.food && ing.food.name);
+  if (imp) {
+    const [q, u] = imp;
+    const qtyText = fmtFraction(q);
+    const unitText = u === 'cup' && q > 1 ? 'cups' : u;
+    const f = foodLabel(ing.food, q, u);
+    const head = [qtyText, unitText, f].filter(Boolean).join(' ');
+    return { title: ing.title || '', qty: qtyText, unit: unitText, food: f, note, head, plain: head && note ? `${head}, ${note}` : head || note };
+  }
   let qtyText = '';
   if (qty != null && qty > 0) {
     if (METRIC.has(lower)) {
@@ -79,7 +92,6 @@ export function ingredientParts(ing, factor = 1) {
   const unitObj = unitName === (unit && unit.name) ? unit : { name: unitName };
   const u = unitLabel(unitName, unitObj, qty);
   const f = foodLabel(ing.food, qty, unitName);
-  const note = (ing.note || '').trim();
   const head = [qtyText, u, f].filter(Boolean).join(' ');
   return { title: ing.title || '', qty: qtyText, unit: u, food: f, note, head, plain: head && note ? `${head}, ${note}` : head || note };
 }

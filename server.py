@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import metric
 import pantry
 import pdf
+import settings
 import textparse
 
 MEALIE = os.environ.get("MEALIE_URL", "http://127.0.0.1:9000").rstrip("/")
@@ -955,6 +956,14 @@ class Handler(BaseHTTPRequestHandler):
             r = mealie("GET", f"/api/recipes/{q(mm.group(1))}")
             res = pantry.match_ingredients(r.get("recipeIngredient") or [], pantry_names())
             return self.send(200, {"have": res["have"], "staples": res["staples"], "by": {str(k): v for k, v in res["by"].items()}})
+        if path == "/hob/settings":
+            if m == "GET":
+                return self.send(200, settings.load())
+            if m == "POST":
+                try:
+                    return self.send(200, settings.update(self.json_body()))
+                except ValueError as e:
+                    raise UserError(str(e))
         if path == "/hob/pdf/recipe" and m == "POST":
             b = self.json_body()
             data = pdf.recipe_pdf(b, recipe_photo(b.get("id")) if b.get("photo", True) else None)

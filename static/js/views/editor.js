@@ -4,6 +4,7 @@ import { esc, fmtNum, fmtSeconds } from '../format.js';
 import { icon } from '../icons.js';
 import { $, $$, toast, busy, confirmDialog, autoGrow, PAGE, H1 } from '../ui.js';
 import { setTitle, setLeaveGuard, go } from '../app.js';
+import { prefs } from '../settings.js';
 
 export const DRAFT_KEY = 'hob-draft';
 
@@ -98,7 +99,7 @@ export async function editorView(view, { args, params, isCurrent, path }) {
         <label class="block"><span class="mb-1.5 flex items-baseline justify-between gap-2 text-sm font-semibold">Description <em class="font-normal not-italic text-mute">optional</em></span>
           <textarea name="description" rows="2" placeholder="A line or two about it">${esc(v.description)}</textarea></label>
 
-        <label class="block"><span class="mb-1.5 flex items-baseline justify-between gap-2 text-sm font-semibold">Ingredients</span>
+        <label class="block"><span class="mb-1.5 flex items-baseline justify-between gap-2 text-sm font-semibold">Ingredients${prefs.units === 'imperial' ? '<em class="font-normal not-italic text-mute">saved in metric · cups, oz and lb are converted</em>' : ''}</span>
           <textarea name="ingredientsText" rows="10" class="font-mono !text-[14px] !leading-[1.75]" spellcheck="false" placeholder="200 g plain flour&#10;2 eggs&#10;1 tbsp olive oil&#10;# For the sauce&#10;400 ml passata">${esc(v.ingredientsText)}</textarea>
           <small class="mt-1.5 block text-[13px] leading-snug text-mute">One per line, like <code>200 g plain flour, sifted</code>. Start a line with <code>#</code> for a heading. Cups, ounces and pounds become grams or millilitres when you save.</small></label>
 
