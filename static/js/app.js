@@ -9,6 +9,8 @@ import { listView } from './views/list.js';
 import { pantryView } from './views/pantry.js';
 import { settingsView } from './views/settings.js';
 import { loadSettings } from './settings.js';
+import { api } from './api.js';
+import { showLogin } from './views/login.js';
 
 const routes = [
   [/^\/$/, homeView, 'recipes'],
@@ -23,6 +25,8 @@ const routes = [
 ];
 
 let leaveGuard = null;
+/** The signed-in person: { id, username, fullName, admin, household, ... } */
+export let me = null;
 let current = '';
 let cleanup = null;
 let token = 0;
@@ -47,6 +51,7 @@ export function setQuery(params) {
 export function setTitle(t) { document.title = t ? `${t} · Hob` : 'Hob'; }
 
 async function route() {
+  if (!me) return;
   const hash = location.hash || '#/';
   if (leaveGuard && hash !== current && !leaveGuard()) {
     history.replaceState(null, '', current);
@@ -112,6 +117,37 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-route();
-// Units are shared by the household: if another device changed them, redraw (unless mid-edit).
-loadSettings().then((changed) => { if (changed && !leaveGuard) route(); });
+async function signIn(message) {
+  me = null;
+  current = '';
+  me = await showLogin(message);
+  await loadSettings();
+  route();
+}
+
+// Any request that finds the session gone (signed out elsewhere, or expired) brings back the sign-in form.
+window.addEventListener('hob:signed-out', () => {
+  if (me) signIn('You’ve been signed out. Sign in again to carry on.');
+});
+
+export async function signOut() {
+  me = null; // stop drawing pages while we leave
+  try { await api.logout(); } catch { /* signed out anyway */ }
+  sessionStorage.clear();
+  location.hash = '#/';
+  location.reload();
+}
+
+(async function boot() {
+  try {
+    me = (await api.me()).user;
+  } catch (e) {
+    if (e.status === 401) return signIn();
+    // Hob or Mealie unreachable: show the error page instead of a sign-in form that can't work.
+    $('#view').innerHTML = `<div class="${PAGE}"><h1 class="text-xl font-semibold">Can’t reach Hob</h1><p class="mt-2 text-mute">${esc(e.message || e)}</p><p class="mt-4"><button class="btn" onclick="location.reload()">Try again</button></p></div>`;
+    return;
+  }
+  route();
+  // Units are shared by the household: if another device changed them, redraw (unless mid-edit).
+  loadSettings().then((changed) => { if (changed && !leaveGuard) route(); });
+})();

@@ -281,3 +281,8 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Signed out: only the sign-in form, no navigation */
+@layer components {
+  .signed-out .mainnav, .signed-out .settings-link { display: none !important; }
+}

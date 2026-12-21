@@ -1,4 +1,4 @@
-"""Household display settings (data/settings.json): which units and temperatures to show.
+"""Household display settings (data/settings-<household>.json): which units and temperatures to show.
 
 Recipes are always stored in metric; these only change how amounts are displayed.
 Defaults come from HOB_UNITS (metric|imperial) and HOB_TEMPERATURE (c|f).
@@ -7,9 +7,7 @@ import json
 import os
 import threading
 
-from pantry import DATA_DIR
-
-FILE = os.path.join(DATA_DIR, "settings.json")
+from pantry import DATA_DIR, scoped_file
 CHOICES = {"units": ("metric", "imperial"), "temperature": ("c", "f")}
 _lock = threading.Lock()
 
@@ -23,10 +21,10 @@ def defaults():
     return {"units": units, "temperature": temp}
 
 
-def load():
+def load(scope=None):
     out = defaults()
     try:
-        with open(FILE) as fh:
+        with open(scoped_file("settings", scope)) as fh:
             saved = json.load(fh)
         for k, allowed in CHOICES.items():
             if saved.get(k) in allowed:
@@ -36,9 +34,9 @@ def load():
     return out
 
 
-def update(changes):
+def update(changes, scope=None):
     with _lock:
-        cur = load()
+        cur = load(scope)
         for k, allowed in CHOICES.items():
             v = changes.get(k)
             if v is not None:
@@ -46,8 +44,9 @@ def update(changes):
                     raise ValueError(f"{k} must be one of: {', '.join(allowed)}")
                 cur[k] = v
         os.makedirs(DATA_DIR, exist_ok=True)
-        tmp = FILE + ".tmp"
+        path = scoped_file("settings", scope)
+        tmp = path + ".tmp"
         with open(tmp, "w") as fh:
             json.dump(cur, fh, indent=1)
-        os.replace(tmp, FILE)
+        os.replace(tmp, path)
         return cur

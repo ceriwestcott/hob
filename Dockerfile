@@ -4,6 +4,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends fonts-liberatio
     && rm -rf /var/lib/apt/lists/*
 RUN pip install --no-cache-dir fpdf2==2.9.0
 WORKDIR /app
-COPY server.py metric.py pantry.py textparse.py pdf.py settings.py ./
+COPY server.py metric.py pantry.py textparse.py pdf.py settings.py auth.py ./
 ENV PYTHONUNBUFFERED=1
 CMD ["python", "server.py"]

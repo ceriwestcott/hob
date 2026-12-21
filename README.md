@@ -9,6 +9,7 @@ Mealie is a great self-hosted recipe manager, but its interface is busy, and rec
 - **No framework, no build step.** The server is plain Python plus one small PDF library. The frontend is plain JavaScript modules.
 - **Works on a phone.** Bottom navigation on small screens, big tap targets, and a cook mode that keeps the screen awake.
 - **Light and dark.** It follows your device setting.
+- **Everyone signs in with their own Mealie account.** Hob acts as that person, with Mealie's own permissions.
 - **Your data stays in Mealie.** Stop Hob and Mealie carries on as before.
 
 ---
@@ -27,6 +28,7 @@ Mealie is a great self-hosted recipe manager, but its interface is busy, and rec
   - [Editing](#editing)
   - [Units: metric or imperial](#units-metric-or-imperial)
   - [On a phone, and in the dark](#on-a-phone-and-in-the-dark)
+  - [Signing in and people](#signing-in-and-people)
 - [Install](#install)
 - [Configuration](#configuration)
 - [Development](#development)
@@ -184,6 +186,24 @@ Settings are saved on the server (`data/settings.json`), so everyone in the hous
 - The gear icon (top right) opens [Settings](#units-metric-or-imperial).
 - Copy buttons work over plain HTTP, which matters on a home network without HTTPS.
 
+### Signing in and people
+
+<img src="docs/screenshots/phone-login.webp" width="260" align="right" alt="Sign-in screen">
+
+Everyone signs in with their **Mealie username (or email) and password**. There are no separate Hob accounts.
+
+- **Your password is never stored.** Hob checks it with Mealie once, then creates a personal Mealie API token for that device (named like *Hob · iPhone Safari · 2026-12-21*). The token stays on the server. The browser only gets a random session cookie that is `HttpOnly` (scripts can't read it) and `SameSite=Lax` (other sites can't send it).
+- **Every request runs as you**, so Mealie's own permissions apply. Pantry and unit settings belong to your Mealie household.
+- **Keep me signed in** lasts 60 days from last use. Otherwise the session ends when the browser closes, or after 12 hours.
+- **Signing out** deletes that device's token in Mealie. You can also revoke devices in Mealie under *Profile → API Tokens*.
+- **Change your password** in Settings.
+- **Password guessing is slowed down:** 8 wrong passwords in 15 minutes, from one address or for one username, blocks further tries for a while. Mealie itself locks an account for 24 hours after 5 wrong passwords; an admin can unlock it in People.
+- Writes from other websites are refused (the `Origin` header is checked), and recipe photos need a session too.
+
+**People (admins only).** Settings → People lists everyone. Admins can **add a person** (name, username, email, password, and whether they're an admin), **set a new password** for someone who has forgotten theirs, **remove** people, and unlock locked accounts. New people join the admin's household.
+
+<br clear="right">
+
 ---
 
 ## Install
@@ -193,7 +213,6 @@ You need Docker with the compose plugin.
 ```sh
 git clone https://github.com/ceriwestcott/hob.git
 cd hob
-cp .env.example .env
 docker compose up -d --build
 ```
 
@@ -204,14 +223,22 @@ The compose file runs two containers:
 | `hob-mealie` | Mealie (pinned image digest), with its data in `./mealie-data`. It has no port of its own. |
 | `hob` | Hob, on port **8540**. It shares `hob-mealie`'s network, so it reaches Mealie on `127.0.0.1:9000`, and nothing else can. |
 
-First run:
+First run, with a new Mealie:
 
-1. `hob` won't start until it has an API token. To make one, open Mealie directly once: temporarily add `- "9000:9000"` under `hob-mealie`'s `ports`, run `docker compose up -d`, and go to `http://<server>:9000`. Then make your account.
-2. In Mealie, go to **Profile → API Tokens** and create a token.
-3. Put it in `.env` as `MEALIE_TOKEN=…`, remove the temporary port, and run `docker compose up -d`.
-4. Open **`http://<server>:8540`**.
+1. Open **`http://<server>:8540`** and sign in with Mealie's default account: **`changeme@example.com`** / **`MyPassword`**.
+2. Go to **Settings → People → Add a person** and add yourself as an **admin**.
+3. Sign out, sign in as yourself, and **remove** the default account in People.
+4. Add everyone else in People.
 
-**Already running Mealie?** Either copy its data folder into `./mealie-data` before the first start (stop Mealie first, so its database isn't mid-write), or delete the `hob-mealie` service and point `MEALIE_URL` at your existing Mealie.
+**Already running Mealie?** Either copy its data folder into `./mealie-data` before the first start (stop Mealie first, so its database isn't mid-write), or delete the `hob-mealie` service and point `MEALIE_URL` at your existing Mealie. Everyone then signs in with the Mealie accounts they already have.
+
+**Locked out?** An admin can set a new password in Settings → People. If nobody can sign in, reset a password with Mealie's own script (it asks for the account's email):
+
+```sh
+docker compose exec hob-mealie python -m mealie.scripts.change_password
+```
+
+**Expose it to the internet only over HTTPS**, for example through a reverse proxy. Hob marks its cookie `Secure` when the proxy sends `X-Forwarded-Proto: https`. Accounts that sign in to Mealie with OIDC or LDAP need a local Mealie password to use Hob.
 
 ## Configuration
 
@@ -219,12 +246,15 @@ Environment variables for the `hob` container:
 
 | Variable | Default | |
 |---|---|---|
-| `MEALIE_TOKEN` | *(required)* | Mealie API token. Keep it in `.env`, which git ignores. |
 | `MEALIE_URL` | `http://127.0.0.1:9000` | Where Mealie is. |
 | `HOB_UNITS` | `metric` | Starting units, `metric` or `imperial`, until someone changes them in Settings. |
 | `HOB_TEMPERATURE` | `c` for metric, `f` for imperial | Starting oven temperature, `c` or `f`. |
 | `PORT` | `8540` | Port Hob listens on. |
+
+Set them under `environment:` in `docker-compose.yml`.
 | `HOB_FONT_DIR` | `/usr/share/fonts/truetype/liberation` | Fonts for PDFs (Liberation Sans and Mono, installed in the image). |
+
+Hob keeps its own data in `./data`: sessions (`sessions.json`, readable only by its owner), and each household's pantry and unit settings. Older versions used a shared `MEALIE_TOKEN`; it's no longer needed, so remove it from `.env`.
 
 The `hob` container uses up to about 90 MB of memory while making PDFs, and its limit is 192 MB. Mealie's limit is 640 MB.
 
@@ -234,8 +264,9 @@ The `hob` container uses up to about 90 MB of memory while making PDFs, and its 
 server.py        HTTP server: static files, Mealie proxy (allowlist), /hob/* endpoints
 metric.py        US → British/metric conversion (pure functions)
 textparse.py     Turns pasted text and captions into title / ingredients / steps
-pantry.py        Pantry storage (data/pantry.json) and ingredient matching
-settings.py      Household settings: units and temperature (data/settings.json)
+auth.py          Sign-in sessions (data/sessions.json) and password-guessing limits
+pantry.py        Pantry storage (per household) and ingredient matching
+settings.py      Household settings: units and temperature (per household)
 pdf.py           Recipe and checklist PDFs (fpdf2)
 static/          The frontend: index.html, js/ (ES modules, one file per view), app.css
   js/units.js    Metric → imperial for display (amounts, °F, inches, text in steps)
@@ -252,22 +283,32 @@ build-css.sh     Rebuilds static/app.css
 ```
 browser ──▶ hob :8540 ──▶ hob-mealie :9000
              │  static app (JS modules)
-             │  /api/*  → Mealie, allowlisted paths only, token added by the server
+             │  /hob/login → checks the password with Mealie, makes a per-device token
+             │  /api/*  → Mealie, allowlisted paths only, as the signed-in person
              │  /hob/*  → Hob's own endpoints (import, save, pantry, PDF…)
              └  data/pantry.json
 ```
 
-- The browser never sees the Mealie token. Hob adds it to each request it passes through, and only for a fixed list of API paths (recipes, categories and tags, photos, meal plans, shopping lists).
+- The browser never sees a Mealie token. Each session's token is kept on the server (`auth.py`), and Hob adds it to each request it passes through, only for a fixed list of API paths (recipes, categories and tags, photos, meal plans, shopping lists).
+- Without a valid session, everything except the sign-in page returns 401.
 - Imports and saves go through Hob, so everything is stored in metric, one consistent unit system. Imperial is worked out when a page is drawn (`static/js/units.js`), so switching units never changes or rounds the stored recipe.
 - Full recipes are cached in memory, keyed on Mealie's `updatedAt`, so pantry matching and ingredient search don't re-fetch every recipe each time.
 
 ## API
 
-Hob's own endpoints, alongside the proxied Mealie API:
+Hob's own endpoints, alongside the proxied Mealie API. Everything except `/hob/login` and `/hob/health` needs a signed-in session:
 
 | Method | Path | |
 |---|---|---|
-| GET | `/hob/health` | Hob is up, and Mealie's version |
+| POST | `/hob/login` | `{username, password, remember}`: sign in (sets the session cookie) |
+| POST | `/hob/logout` | Sign out (deletes this device's Mealie token) |
+| GET | `/hob/me` | Who is signed in |
+| POST | `/hob/password` | `{currentPassword, newPassword}` |
+| GET / POST | `/hob/people` | Admins: list people, or add one |
+| DELETE | `/hob/people/<id>` | Admins: remove someone |
+| POST | `/hob/people/<id>/password` | Admins: `{password}` sets a new password |
+| POST | `/hob/people/unlock` | Admins: unlock locked accounts |
+| GET | `/hob/health` | Hob is up, and Mealie's version (no sign-in needed) |
 | GET | `/hob/search?q=` | Recipe IDs matching name, tag or ingredient |
 | POST | `/hob/import-url` | `{url}`: import from a site or a TikTok link |
 | POST | `/hob/import-text` | `{text}`: import pasted text |

@@ -25,12 +25,14 @@ services:
     network_mode: "service:hob-mealie"
     depends_on:
       - hob-mealie
-    env_file: .env
     environment:
       - TZ=Europe/London
       - MEALIE_URL=http://127.0.0.1:9000
       - PORT=8540
+      # Starting units for a new household (people can change them in Settings):
+      # - HOB_UNITS=imperial
+      # - HOB_TEMPERATURE=f
     volumes:
       - ./static:/app/static:ro
-      - ./data:/app/data   # pantry.json (Hob's own data; Mealie has no pantry)
+      - ./data:/app/data   # Hob's own data: sign-in sessions, pantries, unit settings
     mem_limit: 192m   # PDF export (fpdf2 + Pillow) needs headroom

@@ -13,7 +13,19 @@ import time
 import unicodedata
 
 DATA_DIR = os.environ.get("HOB_DATA", os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"))
-FILE = os.path.join(DATA_DIR, "pantry.json")
+def scoped_file(base, scope):
+    """data/<base>-<scope>.json for one household. The first household to use it takes over an
+    older unscoped data/<base>.json (from before Hob had sign-in)."""
+    safe = "".join(c for c in str(scope or "") if c.isalnum() or c == "-")[:64] or "default"
+    path = os.path.join(DATA_DIR, f"{base}-{safe}.json")
+    legacy = os.path.join(DATA_DIR, f"{base}.json")
+    if not os.path.exists(path) and os.path.exists(legacy):
+        try:
+            os.replace(legacy, path)
+        except OSError:
+            pass
+    return path
+
 MAX_ITEMS = 500
 
 _lock = threading.Lock()
@@ -134,9 +146,9 @@ def display_name(ing):
 
 # ---------------------------------------------------------------- storage
 
-def load():
+def load(scope=None):
     try:
-        with open(FILE, encoding="utf-8") as fh:
+        with open(scoped_file("pantry", scope), encoding="utf-8") as fh:
             data = json.load(fh)
         return [it for it in data.get("items", []) if isinstance(it, dict) and it.get("name")]
     except FileNotFoundError:
@@ -145,12 +157,13 @@ def load():
         return []
 
 
-def _write(items):
+def _write(items, scope=None):
     os.makedirs(DATA_DIR, exist_ok=True)
-    tmp = FILE + ".tmp"
+    path = scoped_file("pantry", scope)
+    tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump({"items": items}, fh, ensure_ascii=False, indent=1)
-    os.replace(tmp, FILE)
+    os.replace(tmp, path)
 
 
 def clean_name(name):
@@ -158,10 +171,10 @@ def clean_name(name):
     return name[:80]
 
 
-def add(names):
+def add(names, scope=None):
     """Add names (skipping ones already there, by meaning). Returns the full list."""
     with _lock:
-        items = load()
+        items = load(scope)
         keys = {term_key(it["name"]) for it in items}
         now = int(time.time())
         for n in names:
@@ -171,19 +184,19 @@ def add(names):
                 continue
             items.append({"name": n.lower() if n.isupper() else n[0].lower() + n[1:], "added": now})
             keys.add(k)
-        _write(items)
+        _write(items, scope)
         return items
 
 
-def remove(names):
+def remove(names, scope=None):
     with _lock:
         drop = {term_key(n) for n in names}
-        items = [it for it in load() if term_key(it["name"]) not in drop]
-        _write(items)
+        items = [it for it in load(scope) if term_key(it["name"]) not in drop]
+        _write(items, scope)
         return items
 
 
-def clear():
+def clear(scope=None):
     with _lock:
-        _write([])
+        _write([], scope)
         return []

@@ -6,6 +6,7 @@ from the plain-text editor, and keeping everything in British/metric units.
 """
 import json
 import os
+from http.cookies import SimpleCookie
 import re
 import sys
 import threading
@@ -19,13 +20,28 @@ from email.utils import formatdate, parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import metric
+import auth
 import pantry
 import pdf
 import settings
 import textparse
 
 MEALIE = os.environ.get("MEALIE_URL", "http://127.0.0.1:9000").rstrip("/")
-TOKEN = os.environ.get("MEALIE_TOKEN", "")
+# Every call to Mealie is made as the person who is signed in (see auth.py); _ctx holds their token.
+_ctx = threading.local()
+
+
+def token():
+    t = getattr(_ctx, "token", None)
+    if not t:
+        raise UserError("Please sign in.", 401)
+    return t
+
+
+def household():
+    """Which household the signed-in person belongs to (pantry and settings are per household)."""
+    s = getattr(_ctx, "session", None)
+    return ((s or {}).get("user") or {}).get("householdId") or "default"
 PORT = int(os.environ.get("PORT", "8540"))
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
@@ -66,8 +82,8 @@ class MealieError(Exception):
 
 # ---------------------------------------------------------------- talking to Mealie
 
-def mealie(method, path, body=None, raw=None, ctype=None, timeout=30):
-    headers = {"Authorization": f"Bearer {TOKEN}", "Accept": "application/json"}
+def mealie(method, path, body=None, raw=None, ctype=None, timeout=30, tok=None, form=None):
+    headers = {"Authorization": f"Bearer {token() if tok is None else tok}", "Accept": "application/json"}
     data = None
     if body is not None:
         data = json.dumps(body).encode()
@@ -75,6 +91,11 @@ def mealie(method, path, body=None, raw=None, ctype=None, timeout=30):
     elif raw is not None:
         data = raw
         headers["Content-Type"] = ctype
+    elif form is not None:
+        data = urllib.parse.urlencode(form).encode()
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    if tok == "":
+        del headers["Authorization"]
     req = urllib.request.Request(MEALIE + path, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -549,7 +570,7 @@ def recipe_search(query):
 # ---------------------------------------------------------------- pantry
 
 def pantry_names():
-    return [it["name"] for it in pantry.load()]
+    return [it["name"] for it in pantry.load(household())]
 
 
 def pantry_overview():
@@ -597,7 +618,7 @@ def recipe_photo(recipe_id):
     if not re.match(r"^[0-9a-fA-F-]{32,36}$", str(recipe_id or "")):
         return None
     for size in ("original", "min-original"):
-        req = urllib.request.Request(f"{MEALIE}/api/media/recipes/{recipe_id}/images/{size}.webp", headers={"Authorization": f"Bearer {TOKEN}"})
+        req = urllib.request.Request(f"{MEALIE}/api/media/recipes/{recipe_id}/images/{size}.webp", headers={"Authorization": f"Bearer {token()}"})
         try:
             with urllib.request.urlopen(req, timeout=15) as r:
                 return r.read(12 * 1024 * 1024)
@@ -798,6 +819,69 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
          ".webmanifest": "application/manifest+json", ".ico": "image/x-icon", ".mp4": "video/mp4"}
 
 
+# ---------------------------------------------------------------- accounts
+
+def user_summary(u):
+    return {
+        "id": u.get("id"), "username": u.get("username"), "fullName": u.get("fullName") or u.get("username"),
+        "email": u.get("email"), "admin": bool(u.get("admin")), "household": u.get("household"),
+        "householdId": u.get("householdId"), "group": u.get("group"),
+    }
+
+
+def revoke(session):
+    """Delete a session's Mealie API token (best effort: Mealie may already have dropped it)."""
+    if session and session.get("token_id"):
+        try:
+            mealie("DELETE", f"/api/users/api-tokens/{session['token_id']}", tok=session["token"], timeout=10)
+        except Exception:
+            pass
+
+
+def revoke_ended():
+    auth.prune()
+    while auth.ended:
+        revoke(auth.ended.pop())
+
+
+def device_name(ua):
+    ua = ua or ""
+    for needle, label in (("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Mac OS", "Mac"),
+                          ("Windows", "Windows"), ("Linux", "Linux")):
+        if needle in ua:
+            device = label
+            break
+    else:
+        device = "browser"
+    browser = next((b for b in ("Edg", "Firefox", "Chrome", "Safari") if b in ua), "")
+    return f"{device} {({'Edg': 'Edge'}).get(browser, browser)}".strip()
+
+
+def sign_in(username, password, remember, ua):
+    """Check the password with Mealie and make a session. Returns (session_id, user)."""
+    try:
+        t = mealie("POST", "/api/auth/token", form={"username": username, "password": password, "remember_me": "false"}, tok="")
+    except MealieError as e:
+        if e.status == 423:
+            raise UserError("This account is locked after too many wrong passwords. An admin can unlock it in Settings, or try again later.", 423)
+        if e.status in (400, 401, 403, 404, 422):
+            raise UserError("That username or password isn't right.", 401)
+        raise
+    short = t["access_token"]
+    me = mealie("GET", "/api/users/self", tok=short)
+    device = device_name(ua)
+    made = mealie("POST", "/api/users/api-tokens", {"name": f"Hob · {device} · {time.strftime('%Y-%m-%d')}"}, tok=short)
+    # The short-lived login token isn't needed any more.
+    try:
+        mealie("POST", "/api/auth/logout", tok=short)
+    except Exception:
+        pass
+    user = user_summary(me)
+    sid = auth.create(made["token"], made["id"], user, remember, device)
+    log("signed in", user["username"], "on", device)
+    return sid, user
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "Hob"
     protocol_version = "HTTP/1.1"
@@ -821,10 +905,25 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def body(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        if n > MAX_BODY:
-            raise UserError("That's too big to upload.", 413)
-        return self.rfile.read(n) if n else b""
+        if getattr(self, "_raw", None) is None:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > MAX_BODY:
+                self.close_connection = True
+                raise UserError("That's too big to upload.", 413)
+            self._raw = self.rfile.read(n) if n else b""
+        return self._raw
+
+    def drain(self):
+        """Read any request body nobody asked for, so it can't spill into the next request on this connection."""
+        if getattr(self, "_raw", None) is None:
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = 0
+            if n > MAX_BODY:
+                self.close_connection = True
+            elif n:
+                self.rfile.read(n)
 
     def json_body(self):
         try:
@@ -832,20 +931,78 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             raise UserError("Bad request.")
 
-    def handle_any(self):
-        path, _, query = self.path.partition("?")
+    # -- sign-in plumbing
+    def sid(self):
+        c = SimpleCookie()
         try:
+            c.load(self.headers.get("Cookie") or "")
+        except Exception:
+            return None
+        m = c.get(auth.COOKIE)
+        return m.value if m else None
+
+    def secure(self):
+        return (self.headers.get("X-Forwarded-Proto") or "").lower() == "https"
+
+    def cookie(self, value, max_age=None):
+        parts = [f"{auth.COOKIE}={value}", "Path=/", "HttpOnly", "SameSite=Lax"]
+        if max_age is not None:
+            parts.append(f"Max-Age={int(max_age)}")
+        if self.secure():
+            parts.append("Secure")
+        return "; ".join(parts)
+
+    def client_ip(self):
+        # Behind a reverse proxy the last X-Forwarded-For entry is the one the proxy added.
+        xff = (self.headers.get("X-Forwarded-For") or "").split(",")[-1].strip()
+        return xff or self.client_address[0]
+
+    def same_origin(self):
+        """Refuse cross-site writes: if the browser says where the request came from, it must be here."""
+        origin = self.headers.get("Origin")
+        if not origin or origin == "null":
+            return origin is None
+        host = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").lower()
+        return urllib.parse.urlparse(origin).netloc.lower() == host
+
+    PUBLIC = {("/hob/login", "POST"), ("/hob/health", "GET"), ("/hob/me", "GET"), ("/hob/logout", "POST")}
+
+    def handle_any(self):
+        self._raw = None
+        try:
+            self._handle()
+        finally:
+            self.drain()
+
+    def _handle(self):
+        path, _, query = self.path.partition("?")
+        _ctx.token = _ctx.session = _ctx.sid = None
+        try:
+            if not path.startswith(("/api/", "/hob/")):
+                if self.command in ("GET", "HEAD"):
+                    return self.static(path)
+                return self.send(405, {"error": "Not allowed"})
+            if self.command not in ("GET", "HEAD") and not self.same_origin():
+                return self.send(403, {"error": "Cross-site request refused."})
+            sid = self.sid()
+            session = auth.get(sid)
+            if auth.ended:
+                threading.Thread(target=revoke_ended, daemon=True).start()
+            if session:
+                _ctx.token, _ctx.session, _ctx.sid = session["token"], session, sid
+            elif (path, self.command) not in self.PUBLIC:
+                return self.send(401, {"error": "Please sign in.", "signedOut": True})
             if path.startswith("/api/"):
                 return self.proxy(path, query)
-            if path.startswith("/hob/"):
-                return self.hob(path)
-            if self.command in ("GET", "HEAD"):
-                return self.static(path)
-            self.send(405, {"error": "Not allowed"})
+            return self.hob(path)
         except UserError as e:
             self.send(e.status, {"error": str(e)})
         except MealieError as e:
             log("mealie error", self.command, path, e.status, e.body[:500])
+            if e.status == 401 and _ctx.sid:
+                # Mealie no longer accepts this session's token (deleted in Mealie, or the user was removed).
+                auth.destroy(_ctx.sid)
+                return self.send(401, {"error": "Please sign in again.", "signedOut": True}, headers={"Set-Cookie": self.cookie("", 0)})
             self.send(502 if e.status >= 500 else e.status, {"error": e.message()})
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -861,7 +1018,7 @@ class Handler(BaseHTTPRequestHandler):
         if not any(m == method and rx.match(path) for m, rx in PROXY):
             return self.send(404, {"error": "Not available"})
         data = self.body() if method in ("POST", "PUT", "PATCH", "DELETE") else None
-        headers = {"Authorization": f"Bearer {TOKEN}"}
+        headers = {"Authorization": f"Bearer {token()}"}
         if data is not None:
             headers["Content-Type"] = self.headers.get("Content-Type") or "application/json"
         req = urllib.request.Request(MEALIE + path + ("?" + query if query else ""), data=data, method=method, headers=headers)
@@ -875,9 +1032,12 @@ class Handler(BaseHTTPRequestHandler):
                     body = json.dumps({"error": MealieError(status, body.decode("utf-8", "replace")).message()}).encode()
                 except Exception:
                     pass
+        if status == 401 and _ctx.sid:
+            auth.destroy(_ctx.sid)
+            return self.send(401, {"error": "Please sign in again.", "signedOut": True}, headers={"Set-Cookie": self.cookie("", 0)})
         extra = {}
         if path.startswith("/api/media/") and status == 200:
-            extra["Cache-Control"] = "public, max-age=604800"
+            extra["Cache-Control"] = "private, max-age=604800"
         else:
             extra["Cache-Control"] = "no-store"
         self.send(status, body, ctype, extra)
@@ -885,8 +1045,95 @@ class Handler(BaseHTTPRequestHandler):
     # -- Hob's own endpoints
     def hob(self, path):
         m = self.command
+        if path == "/hob/login" and m == "POST":
+            b = self.json_body()
+            username = str(b.get("username") or "").strip()[:200]
+            password = str(b.get("password") or "")[:500]
+            if not username or not password:
+                raise UserError("Enter your username (or email) and password.")
+            ip, who = "ip:" + self.client_ip(), "user:" + username.lower()
+            wait = auth.throttled(ip, who)
+            if wait:
+                raise UserError(f"Too many wrong passwords. Try again in {max(1, wait // 60)} min.", 429)
+            try:
+                sid, user = sign_in(username, password, bool(b.get("remember", True)), self.headers.get("User-Agent"))
+            except UserError as e:
+                if e.status == 401:
+                    auth.failed(ip, who)
+                    log("sign-in failed for", username[:40], "from", ip[3:])
+                raise
+            auth.succeeded(ip, who)
+            old = auth.destroy(self.sid())
+            if old:
+                threading.Thread(target=revoke, args=(old,), daemon=True).start()
+            remember = bool(b.get("remember", True))
+            return self.send(200, {"user": user}, headers={"Set-Cookie": self.cookie(sid, auth.max_age(remember))})
+        if path == "/hob/logout" and m == "POST":
+            old = auth.destroy(self.sid())
+            revoke(old)
+            return self.send(200, {"ok": True}, headers={"Set-Cookie": self.cookie("", 0)})
+        if path == "/hob/me" and m == "GET":
+            s = _ctx.session
+            if not s:
+                return self.send(401, {"error": "Please sign in.", "signedOut": True})
+            # Refresh what we know about them (name, admin) now and then; also checks the token still works.
+            if time.time() - s.get("checked", 0) > 3600:
+                u = user_summary(mealie("GET", "/api/users/self"))
+                s["checked"] = time.time()
+                auth.update_user(_ctx.sid, u)
+                s["user"] = u
+            return self.send(200, {"user": s["user"], "device": s.get("device")})
+        if path == "/hob/password" and m == "POST":
+            b = self.json_body()
+            new = str(b.get("newPassword") or "")
+            if len(new) < 8:
+                raise UserError("Use at least 8 characters.")
+            try:
+                mealie("PUT", "/api/users/password", {"currentPassword": str(b.get("currentPassword") or ""), "newPassword": new})
+            except MealieError as e:
+                if e.status in (400, 401, 403):
+                    raise UserError("Your current password isn't right.")
+                raise
+            return self.send(200, {"ok": True})
+        if path == "/hob/people" and m == "GET":
+            users = mealie("GET", "/api/admin/users?perPage=-1&orderBy=username&orderDirection=asc")["items"]
+            return self.send(200, {"people": [dict(user_summary(u), locked=bool(u.get("lockedAt"))) for u in users]})
+        if path == "/hob/people" and m == "POST":
+            b = self.json_body()
+            me = _ctx.session["user"]
+            body = {
+                "username": str(b.get("username") or "").strip(), "fullName": str(b.get("fullName") or "").strip(),
+                "email": str(b.get("email") or "").strip(), "password": str(b.get("password") or ""),
+                "admin": bool(b.get("admin")), "group": me.get("group"), "household": me.get("household"),
+                "canInvite": False, "canManage": bool(b.get("admin")), "canManageHousehold": bool(b.get("admin")), "canOrganize": True,
+            }
+            if not body["username"] or not body["fullName"] or not body["email"]:
+                raise UserError("Fill in the name, username and email.")
+            if len(body["password"]) < 8:
+                raise UserError("Use a password of at least 8 characters.")
+            u = mealie("POST", "/api/admin/users", body)
+            log("added person", body["username"], "by", me.get("username"))
+            return self.send(200, {"person": user_summary(u)})
+        if path == "/hob/people/unlock" and m == "POST":
+            r = mealie("POST", "/api/admin/users/unlock?force=true")
+            return self.send(200, {"unlocked": (r or {}).get("unlocked", 0)})
+        mm = re.match(r"^/hob/people/([0-9a-fA-F-]{32,36})(/password)?$", path)
+        if mm and m == "DELETE" and not mm.group(2):
+            if mm.group(1) == _ctx.session["user"].get("id"):
+                raise UserError("You can't remove yourself.")
+            mealie("DELETE", f"/api/admin/users/{mm.group(1)}")
+            return self.send(200, {"ok": True})
+        if mm and m == "POST" and mm.group(2):
+            new = str(self.json_body().get("password") or "")
+            if len(new) < 8:
+                raise UserError("Use a password of at least 8 characters.")
+            u = mealie("GET", f"/api/admin/users/{mm.group(1)}")
+            t = mealie("POST", "/api/admin/users/password-reset-token", {"email": u["email"]})
+            mealie("POST", "/api/users/reset-password", {"token": t["token"], "email": u["email"], "password": new, "passwordConfirm": new}, tok="")
+            log("password set for", u.get("username"), "by", _ctx.session["user"].get("username"))
+            return self.send(200, {"ok": True})
         if path == "/hob/health" and m == "GET":
-            about = mealie("GET", "/api/app/about")
+            about = mealie("GET", "/api/app/about", tok="")
             return self.send(200, {"ok": True, "mealie": about.get("version")})
         if path == "/hob/search" and m == "GET":
             qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -935,17 +1182,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         if path == "/hob/pantry":
             if m == "GET":
-                return self.send(200, {"items": pantry.load()})
+                return self.send(200, {"items": pantry.load(household())})
             if m == "POST":
                 b = self.json_body()
                 names = b.get("add") if isinstance(b.get("add"), list) else []
                 gone = b.get("remove") if isinstance(b.get("remove"), list) else []
+                hh = household()
                 if b.get("clear") is True:
-                    items = pantry.clear()
+                    items = pantry.clear(hh)
                 else:
-                    items = pantry.add([str(n) for n in names[:200]]) if names else pantry.load()
+                    items = pantry.add([str(n) for n in names[:200]], hh) if names else pantry.load(hh)
                     if gone:
-                        items = pantry.remove([str(n) for n in gone[:200]])
+                        items = pantry.remove([str(n) for n in gone[:200]], hh)
                 return self.send(200, {"items": items})
         if path == "/hob/pantry/recipes" and m == "GET":
             return self.send(200, {"recipes": pantry_overview()})
@@ -958,10 +1206,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"have": res["have"], "staples": res["staples"], "by": {str(k): v for k, v in res["by"].items()}})
         if path == "/hob/settings":
             if m == "GET":
-                return self.send(200, settings.load())
+                return self.send(200, settings.load(household()))
             if m == "POST":
                 try:
-                    return self.send(200, settings.update(self.json_body()))
+                    return self.send(200, settings.update(self.json_body(), household()))
                 except ValueError as e:
                     raise UserError(str(e))
         if path == "/hob/pdf/recipe" and m == "POST":
@@ -1004,8 +1252,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    if not TOKEN:
-        sys.exit("MEALIE_TOKEN is not set")
+    if os.environ.get("MEALIE_TOKEN"):
+        log("MEALIE_TOKEN is no longer used: people sign in with their Mealie accounts. You can remove it from .env.")
+    revoke_ended()
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     srv.daemon_threads = True
     log(f"Hob on :{PORT}, Mealie at {MEALIE}")

@@ -19,6 +19,9 @@ async function call(method, path, body, { raw = false, headers = {} } = {}) {
   const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (res.status === 401 && data && data.signedOut && !path.startsWith('/hob/login')) {
+    window.dispatchEvent(new CustomEvent('hob:signed-out'));
+  }
   if (!res.ok) {
     const msg = (data && (data.error || data.detail?.message || (typeof data.detail === 'string' && data.detail))) || `Something went wrong (${res.status}).`;
     throw new ApiError(msg, res.status);
@@ -36,6 +39,7 @@ async function pdfCall(path, body) {
   } catch {
     throw new ApiError("Can't reach Hob. Check you're on the home network.", 0);
   }
+  if (res.status === 401) window.dispatchEvent(new CustomEvent('hob:signed-out'));
   if (!res.ok) {
     let msg = `Couldn't make the PDF (${res.status}).`;
     try { msg = (await res.json()).error || msg; } catch { /* not JSON */ }
@@ -45,6 +49,16 @@ async function pdfCall(path, body) {
 }
 
 export const api = {
+  me: () => call('GET', '/hob/me'),
+  login: (body) => call('POST', '/hob/login', body),
+  logout: () => call('POST', '/hob/logout', {}),
+  changePassword: (currentPassword, newPassword) => call('POST', '/hob/password', { currentPassword, newPassword }),
+  people: () => call('GET', '/hob/people').then((d) => d.people),
+  addPerson: (p) => call('POST', '/hob/people', p).then((d) => d.person),
+  removePerson: (id) => call('DELETE', `/hob/people/${enc(id)}`),
+  setPersonPassword: (id, password) => call('POST', `/hob/people/${enc(id)}/password`, { password }),
+  unlockPeople: () => call('POST', '/hob/people/unlock', {}),
+
   recipes: () => call('GET', '/api/recipes?perPage=-1&orderBy=createdAt&orderDirection=desc').then((d) => d.items),
   search: (q) => call('GET', `/hob/search?q=${enc(q)}`).then((d) => d.ids),
   recipe: (slug) => call('GET', `/api/recipes/${enc(slug)}`),
