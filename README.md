@@ -43,3 +43,7 @@ To use an existing Mealie instead, change `MEALIE_URL` in `docker-compose.yml`.
 | `src/app.css` | Tailwind v4 source; `./build-css.sh` writes `static/app.css` |
 
 Changes in `static/` go live on reload, because it is bind-mounted. Python changes need `docker compose up -d --build hob`. After changing classes, run `./build-css.sh`; it downloads the Tailwind standalone CLI on first use, and `--watch` works too.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE). Mealie itself is a separate project with its own licence (AGPL-3.0).
