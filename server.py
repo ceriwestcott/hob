@@ -20,6 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import metric
 import pantry
+import pdf
 import textparse
 
 MEALIE = os.environ.get("MEALIE_URL", "http://127.0.0.1:9000").rstrip("/")
@@ -590,6 +591,25 @@ def pantry_suggestions():
 
 # ---------------------------------------------------------------- images
 
+def recipe_photo(recipe_id):
+    """The recipe's photo as bytes (or None), straight from Mealie."""
+    if not re.match(r"^[0-9a-fA-F-]{32,36}$", str(recipe_id or "")):
+        return None
+    for size in ("original", "min-original"):
+        req = urllib.request.Request(f"{MEALIE}/api/media/recipes/{recipe_id}/images/{size}.webp", headers={"Authorization": f"Bearer {TOKEN}"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return r.read(12 * 1024 * 1024)
+        except Exception:
+            continue
+    return None
+
+
+def pdf_name(name, fallback):
+    base = re.sub(r"[^\w\- ]+", "", str(name or "")).strip().replace(" ", "-").lower()[:80]
+    return (base or fallback) + ".pdf"
+
+
 def multipart(fields, files):
     boundary = uuid.uuid4().hex
     out = b""
@@ -935,6 +955,14 @@ class Handler(BaseHTTPRequestHandler):
             r = mealie("GET", f"/api/recipes/{q(mm.group(1))}")
             res = pantry.match_ingredients(r.get("recipeIngredient") or [], pantry_names())
             return self.send(200, {"have": res["have"], "staples": res["staples"], "by": {str(k): v for k, v in res["by"].items()}})
+        if path == "/hob/pdf/recipe" and m == "POST":
+            b = self.json_body()
+            data = pdf.recipe_pdf(b, recipe_photo(b.get("id")) if b.get("photo", True) else None)
+            return self.send(200, data, "application/pdf", {"Content-Disposition": f'attachment; filename="{pdf_name(b.get("slug") or b.get("name"), "recipe")}"', "Cache-Control": "no-store"})
+        if path == "/hob/pdf/list" and m == "POST":
+            b = self.json_body()
+            data = pdf.list_pdf(b)
+            return self.send(200, data, "application/pdf", {"Content-Disposition": f'attachment; filename="{pdf_name(b.get("filename") or b.get("heading"), "list")}"', "Cache-Control": "no-store"})
         mm = re.match(r"^/hob/metric/([\w\-]+)$", path)
         if mm and m == "POST":
             return self.send(200, {"slug": normalize_recipe(mm.group(1))})

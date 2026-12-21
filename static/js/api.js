@@ -28,6 +28,22 @@ async function call(method, path, body, { raw = false, headers = {} } = {}) {
 
 const enc = encodeURIComponent;
 
+/** POST JSON, get a PDF back as a Blob. */
+async function pdfCall(path, body) {
+  let res;
+  try {
+    res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  } catch {
+    throw new ApiError("Can't reach Hob. Check you're on the home network.", 0);
+  }
+  if (!res.ok) {
+    let msg = `Couldn't make the PDF (${res.status}).`;
+    try { msg = (await res.json()).error || msg; } catch { /* not JSON */ }
+    throw new ApiError(msg, res.status);
+  }
+  return res.blob();
+}
+
 export const api = {
   recipes: () => call('GET', '/api/recipes?perPage=-1&orderBy=createdAt&orderDirection=desc').then((d) => d.items),
   search: (q) => call('GET', `/hob/search?q=${enc(q)}`).then((d) => d.ids),
@@ -46,6 +62,9 @@ export const api = {
   plans: (start, end) => call('GET', `/api/households/mealplans?start_date=${start}&end_date=${end}&perPage=-1&orderBy=date&orderDirection=asc`).then((d) => d.items),
   addPlan: (entry) => call('POST', '/api/households/mealplans', entry),
   deletePlan: (id) => call('DELETE', `/api/households/mealplans/${enc(id)}`),
+
+  recipePdf: (doc) => pdfCall('/hob/pdf/recipe', doc),
+  listPdf: (doc) => pdfCall('/hob/pdf/list', doc),
 
   pantry: () => call('GET', '/hob/pantry').then((d) => d.items),
   pantryChange: (body) => call('POST', '/hob/pantry', body).then((d) => d.items),

@@ -2,11 +2,11 @@ import { api } from '../api.js';
 import { store, sessionSet } from '../store.js';
 import { esc, fmtNum, ingredientHTML, ingredientParts, timeText, nutritionRows, isoDate, addDays, DAY, MONTH } from '../format.js';
 import { icon } from '../icons.js';
-import { $, $$, openDialog, toast, PAGE } from '../ui.js';
+import { $, $$, openDialog, toast, busy, PAGE } from '../ui.js';
 import { setTitle } from '../app.js';
 import { recipeImg } from './home.js';
 import { openCook } from '../cook.js';
-import { exportDialog } from '../export.js';
+import { exportDialog, saveBlob } from '../export.js';
 
 const STAPLES = /^(salt|sea salt|black pepper|ground black pepper|water|oil|olive oil|extra virgin olive oil|vegetable oil|sunflower oil|rapeseed oil|cooking spray)$/i;
 const MULTIPLIERS = [0.5, 1, 1.5, 2, 3, 4];
@@ -60,10 +60,11 @@ export async function recipeView(view, { args, isCurrent }) {
           ${times.map(([k, v]) => { const m = /^(.*?)\s*\((.+)\)\s*$/.exec(v); return `<div class="border-r border-line py-3 pr-3 mr-3 sm:pr-5 sm:mr-5 last:mr-0 last:border-0"><dt class="font-mono text-[11px] uppercase tracking-wider text-mute">${k}</dt><dd class="mt-0.5 font-medium">${m ? `${esc(m[1])} <small class="block text-xs leading-tight text-mute sm:inline">${esc(m[2])}</small>` : esc(v)}</dd></div>`; }).join('')}
           ${base ? `<div class="py-3"><dt class="font-mono text-[11px] uppercase tracking-wider text-mute">Serves</dt><dd class="mt-0.5 font-medium">${fmtNum(base)}</dd></div>` : ''}
         </dl>` : ''}
-        <div class="mt-6 flex flex-wrap gap-2">
-          ${steps.length ? `<button class="btn primary big max-sm:flex-1" id="cook">${icon('flame')}<span>Start cooking</span></button>` : ''}
-          <button class="btn big" id="shop">${icon('bag')}<span class="max-sm:hidden">Add to shopping</span></button>
-          <button class="btn big" id="plan">${icon('calendar')}<span class="max-sm:hidden">Plan</span></button>
+        <div class="mt-6 flex flex-wrap gap-2 max-sm:gap-1.5">
+          ${steps.length ? `<button class="btn primary big max-sm:flex-1 max-sm:px-3" id="cook">${icon('flame')}<span class="max-[379px]:hidden">Start cooking</span><span class="min-[380px]:hidden">Cook</span></button>` : ''}
+          <button class="btn big max-sm:w-11 max-sm:px-0" id="shop" title="Add to shopping">${icon('bag')}<span class="max-sm:hidden">Add to shopping</span></button>
+          <button class="btn big max-sm:w-11 max-sm:px-0" id="plan" title="Plan">${icon('calendar')}<span class="max-sm:hidden">Plan</span></button>
+          <button class="btn big icon-only" id="pdf" title="Download as PDF" aria-label="Download as PDF">${icon('pdf')}</button>
           <a class="btn big icon-only" href="#/r/${encodeURIComponent(r.slug)}/edit" title="Edit recipe" aria-label="Edit recipe">${icon('edit')}</a>
         </div>
         ${src ? `<a class="mt-4 inline-flex items-center gap-1.5 text-sm text-mute no-underline hover:text-ink hover:underline" href="${esc(r.orgURL)}" target="_blank" rel="noopener noreferrer">${icon('external')}<span>${esc(src)}</span></a>` : ''}
@@ -168,13 +169,42 @@ export async function recipeView(view, { args, isCurrent }) {
       const list = needed();
       if (!list.length) { toast('You’ve ticked everything, so there’s nothing left to buy.'); return; }
       const serves = base ? ` (serves ${fmtNum(state.servings)})` : (state.mult !== 1 ? ` (×${fmtNum(state.mult)})` : '');
-      exportDialog({ title: 'What you need', heading: `${r.name}${serves}`, lines: list.map((x) => x.text), filename: `${r.slug}-shopping.txt` });
+      exportDialog({ title: 'What you need', heading: `${r.name}${serves}`, subheading: 'What you need', lines: list.map((x) => x.text), filename: `${r.slug}-shopping.txt` });
+    } else if (t.closest('#pdf')) {
+      const b = t.closest('#pdf');
+      busy(b, true);
+      try { saveBlob(`${r.slug}.pdf`, await api.recipePdf(pdfDoc())); toast('PDF saved'); }
+      catch (err) { toast(err.message, 'error'); }
+      busy(b, false);
     } else if (t.closest('#shop')) {
       shoppingDialog();
     } else if (t.closest('#plan')) {
       planDialog();
     }
   });
+
+  /** What the PDF shows: the recipe as on screen, with amounts for the chosen servings. */
+  function pdfDoc() {
+    const f = factor();
+    const ingredients = [];
+    for (const ing of ings) {
+      const p = ingredientParts(ing, f);
+      if (p.title) ingredients.push({ title: p.title });
+      if (!p.plain) continue;
+      ingredients.push(p.head ? { amount: [p.qty, p.unit].filter(Boolean).join(' '), food: p.food, note: p.note } : { note: p.note });
+    }
+    const meta = times.slice();
+    if (base) meta.push(['Serves', fmtNum(state.servings)]);
+    const changed = base ? state.servings !== base : state.mult !== 1;
+    return {
+      id: r.image ? r.id : null, slug: r.slug, name: r.name, description: r.description || '',
+      categories: cats.map((c) => c.name), meta,
+      servesNote: changed ? (base ? `Scaled for ${fmtNum(state.servings)} (recipe serves ${fmtNum(base)})` : `Scaled ×${fmtNum(state.mult)}`) : '',
+      ingredients, steps: steps.map((s) => ({ title: s.title || '', text: s.text || '' })),
+      notes: (r.notes || []).map((n) => ({ title: n.title || '', text: n.text || '' })),
+      nutrition, tags: tags.map((x) => x.name), source: r.orgURL ? { label: src, url: r.orgURL } : null,
+    };
+  }
 
   async function shoppingDialog() {
     const f = factor();

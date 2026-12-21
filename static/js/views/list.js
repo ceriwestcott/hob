@@ -110,7 +110,8 @@ export async function listView(view, { isCurrent }) {
     if (e.target.closest('#export')) {
       const todo = items().filter((i) => !i.checked).sort((a, b) => (a.position || 0) - (b.position || 0));
       if (!todo.length) return;
-      exportDialog({ title: 'Export shopping list', heading: 'Shopping list', lines: todo.map(itemText), filename: 'shopping-list.txt' });
+      const now = new Date();
+      exportDialog({ title: 'Export shopping list', heading: 'Shopping list', subheading: now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }), lines: todo.map(itemText), filename: 'shopping-list.txt' });
     }
   });
 

@@ -33,4 +33,4 @@ services:
     volumes:
       - ./static:/app/static:ro
       - ./data:/app/data   # pantry.json (Hob's own data; Mealie has no pantry)
-    mem_limit: 96m
+    mem_limit: 192m   # PDF export (fpdf2 + Pillow) needs headroom
