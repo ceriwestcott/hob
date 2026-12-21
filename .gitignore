@@ -1,0 +1,11 @@
+# secrets and live data
+.env
+mealie-data/
+data/
+# Tailwind standalone CLI (≈100 MB): build-css.sh downloads it
+tools/
+# local backups
+*.bak-*
+*.bak.*
+static.bak-*/
+__pycache__/

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Hob</title>
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111110" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon-192.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body>
+  <a class="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:bg-paper focus:px-3 focus:py-2" href="#view">Skip to content</a>
+  <header class="sticky top-0 z-30 border-b border-line bg-paper">
+    <div class="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4 sm:px-6">
+      <a class="flex items-baseline gap-2 no-underline" href="#/" aria-label="Hob, all recipes">
+        <span class="text-[19px] font-bold tracking-tight">Hob</span>
+        <span class="hidden font-mono text-xs text-mute sm:inline">recipes</span>
+      </a>
+      <nav class="mainnav fixed inset-x-0 bottom-0 z-40 grid h-[calc(60px+env(safe-area-inset-bottom))] grid-cols-5 border-t border-line bg-paper px-1 pb-[env(safe-area-inset-bottom)] min-[720px]:static min-[720px]:ml-auto min-[720px]:flex min-[720px]:h-auto min-[720px]:items-center min-[720px]:gap-1 min-[720px]:border-0 min-[720px]:bg-transparent min-[720px]:p-0" aria-label="Main">
+        <a href="#/" data-nav="recipes" class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-ink2 no-underline hover:text-ink min-[720px]:flex-row min-[720px]:gap-2 min-[720px]:px-3 min-[720px]:py-1.5 min-[720px]:text-[15px]"><svg class="ic rounded-[3px] p-px min-[720px]:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5H6.5A2.5 2.5 0 0 0 4 21Z"/><path d="M4 21V5.5M8 7.5h8"/></svg><span>Recipes</span></a>
+        <a href="#/plan" data-nav="plan" class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-ink2 no-underline hover:text-ink min-[720px]:flex-row min-[720px]:gap-2 min-[720px]:px-3 min-[720px]:py-1.5 min-[720px]:text-[15px]"><svg class="ic rounded-[3px] p-px min-[720px]:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>Plan</span></a>
+        <a href="#/list" data-nav="list" class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-ink2 no-underline hover:text-ink min-[720px]:flex-row min-[720px]:gap-2 min-[720px]:px-3 min-[720px]:py-1.5 min-[720px]:text-[15px]"><svg class="ic rounded-[3px] p-px min-[720px]:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8h14l-1.2 11.2a2 2 0 0 1-2 1.8H8.2a2 2 0 0 1-2-1.8Z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg><span>Shopping</span></a>
+        <a href="#/pantry" data-nav="pantry" class="flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium text-ink2 no-underline hover:text-ink min-[720px]:flex-row min-[720px]:gap-2 min-[720px]:px-3 min-[720px]:py-1.5 min-[720px]:text-[15px]"><svg class="ic rounded-[3px] p-px min-[720px]:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h8M7.5 3v2.2C5.6 6 4.5 7.6 4.5 9.6V19a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V9.6c0-2-1.1-3.6-3-4.4V3"/><path d="M4.5 12h15"/></svg><span>Pantry</span></a>
+        <a href="#/add" data-nav="add" class="nav-add flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium no-underline min-[720px]:ml-2 min-[720px]:flex-row min-[720px]:gap-1.5 min-[720px]:rounded-[3px] min-[720px]:px-3 min-[720px]:py-1.5 min-[720px]:text-[15px]"><svg class="ic rounded-[3px] p-px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Add</span></a>
+      </nav>
+    </div>
+  </header>
+  <main id="view" tabindex="-1" class="outline-none"></main>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <noscript><p style="padding:2rem">Hob needs JavaScript turned on.</p></noscript>
+</body>
+</html>

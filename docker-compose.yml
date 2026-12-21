@@ -1,0 +1,36 @@
+services:
+  # A separate copy of Mealie (data copied from ~/homelab/mealie on 2026-12-19).
+  # It only does the backend work here; nothing outside this stack can reach it.
+  hob-mealie:
+    image: ghcr.io/mealie-recipes/mealie@sha256:97e21ac96e9a8d1ee15aaf558ba3f14998936b9d6f334e40ebb4c6c2127dc12f  # v3.31.0, same as ~/homelab/mealie
+    container_name: hob-mealie
+    restart: unless-stopped
+    environment:
+      - TZ=Europe/London
+      - ALLOW_SIGNUP=false
+      - BASE_URL=http://recipes.hq
+    volumes:
+      - ./mealie-data:/app/data
+    ports:
+      - "8540:8540"   # Hob's port; Hob shares this container's network
+    mem_limit: 640m
+    network_mode: bridge
+
+  # Hob: the new frontend (static files + small Python server that talks to the Mealie copy).
+  hob:
+    build: .
+    container_name: hob
+    restart: unless-stopped
+    user: "1000:1000"
+    network_mode: "service:hob-mealie"
+    depends_on:
+      - hob-mealie
+    env_file: .env
+    environment:
+      - TZ=Europe/London
+      - MEALIE_URL=http://127.0.0.1:9000
+      - PORT=8540
+    volumes:
+      - ./static:/app/static:ro
+      - ./data:/app/data   # pantry.json (Hob's own data; Mealie has no pantry)
+    mem_limit: 96m
